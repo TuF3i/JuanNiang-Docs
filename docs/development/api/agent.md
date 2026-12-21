@@ -121,6 +121,23 @@ MCP（Model Context Protocol，SSE 传输）服务器配置 CRUD，支持运行�
 
 **Body**: `hot_area_size` int、`hot_memory_ttl` int（均必填）。**data** `LongTermMemoryResp`。
 
+以上 V1 接口已弃用，响应包含 `Deprecation`/`Sunset` header；迁移到 Memory V2：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET/POST | `/memory-v2/items` | 查询或手工新增 ChatArea 原子记忆 |
+| GET | `/memory-v2/items/:id/sources` | 查看 ChatRecord/OneBot/plugin execution 来源 |
+| DELETE | `/memory-v2/items/:id` | 禁用条目并删除 RAG 索引 |
+| GET/PUT | `/memory-v2/policies/:chatAreaID` | ChatArea policy；`_global` 表示全局默认 |
+| GET/POST | `/memory-v2/persona` | 管理 core / learned_style 人格条目 |
+| GET | `/memory-v2/plugin-items` | 按 PPID、execution ID、kind 查询插件记忆 |
+| POST | `/memory-v2/chat-areas/:chatAreaID/forget` | 遗忘当前聊天全部记忆 |
+| POST | `/memory-v2/chat-areas/:chatAreaID/rebuild-namespace` | 排队重建 RAG namespace |
+| GET | `/memory-v2/outbox` | 查看索引 outbox 状态 |
+
+条目查询参数：`chat_area_id`、`ppid`、`execution_id`、`kind`、`status`、
+`limit`、`offset`。手工写入只允许 `scope=chat_area`；全局人格必须走 persona API。
+
 ---
 
 
