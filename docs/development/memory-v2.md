@@ -1,11 +1,11 @@
 ---
 sidebar_position: 5
-title: Agent Memory V2
+title: Social Memory V2.1
 ---
 
-# Agent Memory V2
+# Social Memory V2.1
 
-Memory V2 把聊天窗口、长期事实、插件执行结果和 Agent 人格统一为一个可审计、
+Social Memory V2.1 把聊天窗口、长期事实、关系经历、插件执行结果和 Agent 人格统一为一个可审计、
 可灰度的记忆服务。它不增加模型：形成仍复用现有文本 Provider，向量检索仍使用
 `bge-small-zh-v1.5 Q8_0 / 512d`。
 
@@ -17,11 +17,57 @@ Memory V2 把聊天窗口、长期事实、插件执行结果和 Agent 人格统
 | `agent:global` | 管理员核心人格、已激活表达风格 | 所有聊天 |
 
 群聊、私聊严格使用 ChatArea UUID 隔离。即使 target ID 相同也不会共享记忆；
-不存在跨群用户档案。聊天内容和插件都不能修改核心人格。
+不存在跨群用户档案。同一个群里，成员级 `profile/relationship/episode` 也只会在
+当前发言者或当前批次参与者的回合进入候选集，其他群员画像不会混入。聊天内容和
+插件都不能修改核心人格。
+
+## P0–P3 社交记忆模型
+
+### P0：证据与边界
+
+- `chat_records` 是 append-only 原文证据；普通业务只能追加，不能 Update。
+- 用户要求遗忘时清空正文、tool calls 与 metadata，但保留内容哈希、时间、来源和
+  `forgotten_at` tombstone，便于证明“曾有证据、现已撤销”。
+- 可选 UUID 使用数据库 NULL，不使用空字符串；PostgreSQL 集成测试覆盖该约束。
+- 成员隔离在 SQL 候选阶段完成，而不是取回后靠提示词过滤。
+
+### P1：像人一样遗忘
+
+每条派生记忆有 `layer`、`strength`、`decay_days`、`protection` 和
+`reinforcement_count`。short 默认 30 天线性归零，long 默认 200 天；普通召回只
+更新 `last_recalled_at`，不会让记忆越用越牢。只有新的独立证据会重置 strength，
+同一 job/execution 重试不会重复强化。
+
+`protection_line` 只影响排序和控制台提示，不停止衰减。低于
+`dormant_threshold` 的条目进入 dormant、退出 RAG 和所有模型上下文；宽限期后才
+expired。dormant 保留完整审计原文，不把“一字加省略号”的残片注入模型。只有用户
+或管理员显式 pin（`protection=1`）才永久保护，并可恢复 dormant 条目。
+
+### P2：画像、关系与自我连续性
+
+| kind/layer | 用途 | 消费者 |
+|---|---|---|
+| `profile` | 稳定身份背景、偏好、沟通方式 | 主 Agent；相关性检测仅限当前成员 |
+| `relationship` | 有证据的共同经历、机器人对关系的印象 | 仅主 Agent |
+| `episode` | 值得延续的事件 | 主 Agent；相关性可读当前成员的非插件事件 |
+| `group_culture` | 群称呼、黑话、协作习惯 | 三个消费者按各自白名单读取 |
+| `state/fact` | 有效状态与槽位事实 | 主 Agent；分类器使用更窄白名单 |
+
+Agent 全局人格分为 `core`、`learned_style` 和 `autobiographical`。自传背景只能由
+管理员维护；formation 不能从聊天生成或改写全局人格。关系记忆属于当前 ChatArea，
+不会跨群共享。
+
+### P3：查看、纠正与证据遗忘
+
+- 用户相关记忆可以按 `ChatArea + subject_user_id` 查看。
+- 纠正会创建新版本并把旧值标为 superseded，形成事实取代链，而非原地覆盖。
+- pin/unpin 是明确的用户控制；非管理员只能操作自己的成员记忆。
+- 撤销某条 ChatRecord 会级联标记 `memory_sources.revoked_at`。仍有独立来源时条目
+  保留但降低置信度；来源全部撤销时条目 disabled，并通过 outbox 删除 RAG 索引。
 
 ## 存储分工
 
-- Postgres 是事实来源：原子记忆、来源、版本、formation job、RAG outbox、人格和策略。
+- Postgres 是事实来源：append-only 证据、原子记忆、来源、版本、formation job、RAG outbox、人格和策略。
 - Redis 保存 TTL 工作窗口，丢失后可由 ChatRecord 重建。
 - RAG 只保存可重建索引。Memory namespace 使用 `chat_area:<uuid>`，全局人格使用
   `agent:global`；旧索引继续留在 `default`。
@@ -30,7 +76,7 @@ RAG 与 Provider 故障不会阻断聊天：召回在消费者 deadline 内降�
 
 ## 三类消费者
 
-- 主 Agent：当前 ChatArea 的工作记忆、事实、事件、有效插件状态，以及全局人格/style。
+- 主 Agent：当前 ChatArea 与当前成员的工作记忆、画像、关系、事实、事件、有效插件状态，以及全局人格/style/自传背景。
 - 相关性检测：当前话题、机器人称呼、互动习惯和用户已看到的近期插件输出。
 - 违禁检测：当前群上下文、群黑话和管理员确认的审核样例。记忆永远不能覆盖硬规则。
 
@@ -41,9 +87,11 @@ RAG 与 Provider 故障不会阻断聊天：召回在消费者 deadline 内降�
 Web 侧栏的 **Agent Memory V2** 页面支持：
 
 - 查看/新增/禁用当前 ChatArea 的记忆及来源；
+- 查看 effective strength、layer、成员归属和 dormant/pin 状态；
+- pin/unpin、生成纠正版本、按 ChatRecord 撤销原文证据并级联失效；
 - 按 PPID、execution ID 和 kind 筛选插件记忆；
 - 修改全局/ChatArea policy；
-- 管理核心人格和 learned-style 候选；
+- 管理核心人格、learned-style 候选和 autobiographical 背景；
 - 按 PPID 设置单插件工作/长期策略覆盖，并查询 execution 审计链；
 - ChatArea 遗忘、namespace 重建、outbox 查看与手工重试；
 - 查看 V1 导入数量以及 formation/outbox 是否收敛。
