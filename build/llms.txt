@@ -15,6 +15,7 @@ This file contains links to documentation sections following the llmstxt.org sta
 - [JuanNiang-Neo 项目开发文档](https://docs.juan.team/docs/development.md): 本文档面向二次开发者，整合原 `docs/implementation.md`、`docs/dev/guidance.md`、`docs/dev/provider.md` 中对开发最有价值的内容，按"该读什么、该改什么、不该动什么"组织。代码为准；与 `docs/` 冲突时以代码为准。
 - [外部服务接入细节](https://docs.juan.team/docs/development/external-services.md): 本文档集中说明 JuanNiang-Neo 如何接入外部服务：LLM Provider、MCP、Postgres、Redis、T2I、Sandbox、RAG。每节给出：包路径、客户端构造方式、运行时热更新机制、可配置项与启停语义，以及与 HagoCenter / Service 插件的关系。
 - [多协议 LLM Provider 适配实施方案](https://docs.juan.team/docs/development/llm-provider.md): > 状态：待评审（未实施）
+- [Agent Memory V2](https://docs.juan.team/docs/development/memory-v2.md): Memory V2 把聊天窗口、长期事实、插件执行结果和 Agent 人格统一为一个可审计、
 - [本地开发环境](https://docs.juan.team/docs/development/setup.md): 本文面向想在本地搭建开发环境、修改 JuanNiang-Neo 主项目的开发者。
 - [Webhook 与 CronJob 使用文档](https://docs.juan.team/docs/development/webhook-cronjob.md): 本文档说明 JuanNiang-Neo 的两种"主动消息"机制。
 - [注册 GitHub 账号](https://docs.juan.team/docs/git/account.md): 1. 打开浏览器，访问 https://github.com
@@ -36,6 +37,7 @@ This file contains links to documentation sections following the llmstxt.org sta
 - [Lua API 参考](https://docs.juan.team/docs/plugins/api-reference.md): JuanNiang-Neo 暴露给 Lua 插件的 API 函数。**可用性由 `pluggin.yaml` 中 `permissions` 控制**。
 - [插件引擎实现细节](https://docs.juan.team/docs/plugins/engine.md): ```go
 - [示例插件](https://docs.juan.team/docs/plugins/examples.md): 学习插件开发最快的方式是读真实代码。JuanNiang 提供两套示例：
+- [插件记忆](https://docs.juan.team/docs/plugins/memory.md): 插件成功发送的结果可以进入实际目标 ChatArea 的工作记忆，让 Agent 知道“机器人
 - [插件开发常见坑](https://docs.juan.team/docs/plugins/pitfalls.md): 1. **QQ 号是 number 而非 string**：`send_private_msg("10086", ...)` 无效，Lua 字符串无法转 Go int64
 - [插件开发指南（快速开始）](https://docs.juan.team/docs/plugins/quickstart.md): 本文档整合 JuanNiang-Neo Lua 插件的开发流程、API 参考与引擎实现细节，是二次开发插件的完整参考。插件系统的架构概览见 [架构文档](../development/architecture.md#四插件系统)。
 - [官方插件仓库（JuanNiang-Plugins）](https://docs.juan.team/docs/plugins/repo.md): > 仓库地址：[https://github.com/JuanNiangDev/JuanNiang-Plugins](https://github.com/JuanNiangDev/JuanNiang-Plugins)

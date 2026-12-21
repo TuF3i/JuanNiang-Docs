@@ -18,8 +18,8 @@
 <meta name="twitter:description" content="基于 OneBot11 协议的 LLM QQ 聊天 Agent，支持插件扩展与二次开发。">
 <meta name="twitter:image:alt" content="JuanNiang-Neo 项目横幅">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"JuanNiang-Neo","alternateName":"卷娘","url":"https://docs.juan.team/","description":"卷娘（JuanNiang）是红岩网校的吉祥物。本仓库由重庆邮电大学红岩网校工作室开发，基于 Go 与 OneBot11 协议接入大模型的 QQ 聊天 Agent，支持 Lua 插件扩展、Web 管理后台与自部署。","inLanguage":"zh-CN","publisher":{"@type":"Organization","name":"重庆邮电大学红岩网校工作室","logo":{"@type":"ImageObject","url":"https://docs.juan.team/img/banner.webp"}}}</script><link rel="stylesheet" href="/assets/css/styles.010ec915.css">
-<script src="/assets/js/runtime~main.cf08ad72.js" defer="defer"></script>
-<script src="/assets/js/main.7f79fb4e.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.946484ab.js" defer="defer"></script>
+<script src="/assets/js/main.1145278a.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -84,6 +84,10 @@
 <h3 class="anchor anchorTargetStickyNavbar_xc_0" id="put-memorylong-term">PUT /memory/<!-- -->:chatAreaID<!-- -->/long-term<a href="#put-memorylong-term" class="hash-link" aria-label="put-memorylong-term的直接链接" title="put-memorylong-term的直接链接" translate="no">​</a></h3>
 <p>更新长期记忆配置。</p>
 <p><strong>Body</strong>: <code>hot_area_size</code> int、<code>hot_memory_ttl</code> int（均必填）。<strong>data</strong> <code>LongTermMemoryResp</code>。</p>
+<p>以上 V1 接口已弃用，响应包含 <code>Deprecation</code>/<code>Sunset</code> header；迁移到 Memory V2：</p>
+<table><thead><tr><th>方法</th><th>路径</th><th>说明</th></tr></thead><tbody><tr><td>GET/POST</td><td><code>/memory-v2/items</code></td><td>查询或手工新增 ChatArea 原子记忆</td></tr><tr><td>GET</td><td><code>/memory-v2/items/:id/sources</code></td><td>查看 ChatRecord/OneBot/plugin execution 来源</td></tr><tr><td>DELETE</td><td><code>/memory-v2/items/:id</code></td><td>禁用条目并删除 RAG 索引</td></tr><tr><td>GET/PUT</td><td><code>/memory-v2/policies/:chatAreaID</code></td><td>ChatArea policy；<code>_global</code> 表示全局默认</td></tr><tr><td>GET/POST</td><td><code>/memory-v2/persona</code></td><td>管理 core / learned_style 人格条目</td></tr><tr><td>GET</td><td><code>/memory-v2/plugin-items</code></td><td>按 PPID、execution ID、kind 查询插件记忆</td></tr><tr><td>POST</td><td><code>/memory-v2/chat-areas/:chatAreaID/forget</code></td><td>遗忘当前聊天全部记忆</td></tr><tr><td>POST</td><td><code>/memory-v2/chat-areas/:chatAreaID/rebuild-namespace</code></td><td>排队重建 RAG namespace</td></tr><tr><td>GET</td><td><code>/memory-v2/outbox</code></td><td>查看索引 outbox 状态</td></tr></tbody></table>
+<p>条目查询参数：<code>chat_area_id</code>、<code>ppid</code>、<code>execution_id</code>、<code>kind</code>、<code>status</code>、
+<code>limit</code>、<code>offset</code>。手工写入只允许 <code>scope=chat_area</code>；全局人格必须走 persona API。</p>
 <hr>
 <h2 class="anchor anchorTargetStickyNavbar_xc_0" id="4-prompts">4. Prompts<a href="#4-prompts" class="hash-link" aria-label="4. Prompts的直接链接" title="4. Prompts的直接链接" translate="no">​</a></h2>
 <p>Prompt 模板 CRUD。</p>

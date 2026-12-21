@@ -491,6 +491,23 @@ MCP（Model Context Protocol，SSE 传输）服务器配置 CRUD，支持运行�
 
 **Body**: `hot_area_size` int、`hot_memory_ttl` int（均必填）。**data** `LongTermMemoryResp`。
 
+以上 V1 接口已弃用，响应包含 `Deprecation`/`Sunset` header；迁移到 Memory V2：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET/POST | `/memory-v2/items` | 查询或手工新增 ChatArea 原子记忆 |
+| GET | `/memory-v2/items/:id/sources` | 查看 ChatRecord/OneBot/plugin execution 来源 |
+| DELETE | `/memory-v2/items/:id` | 禁用条目并删除 RAG 索引 |
+| GET/PUT | `/memory-v2/policies/:chatAreaID` | ChatArea policy；`_global` 表示全局默认 |
+| GET/POST | `/memory-v2/persona` | 管理 core / learned_style 人格条目 |
+| GET | `/memory-v2/plugin-items` | 按 PPID、execution ID、kind 查询插件记忆 |
+| POST | `/memory-v2/chat-areas/:chatAreaID/forget` | 遗忘当前聊天全部记忆 |
+| POST | `/memory-v2/chat-areas/:chatAreaID/rebuild-namespace` | 排队重建 RAG namespace |
+| GET | `/memory-v2/outbox` | 查看索引 outbox 状态 |
+
+条目查询参数：`chat_area_id`、`ppid`、`execution_id`、`kind`、`status`、
+`limit`、`offset`。手工写入只允许 `scope=chat_area`；全局人格必须走 persona API。
+
 ---
 
 ## 4. Prompts
@@ -3754,6 +3771,78 @@ openai-compatible、anthropic-compatible、fully-custom、chatgpt-plus、opencod
 2. **厂商预设表**（§5.7 可选阶段）可按 `AiProvider` 结构落地：`baseUrl + apiMode + urlEditable + urlMap`，其中 `urlMap`（子选项组合 → baseUrl）是 MintWord 处理多环境/多套餐厂商的关键模式，本项目可扩展为 `sub_options` 配置
 3. **urlEditable 语义**与 §5.3 URL 自动识别互补：`urlEditable=false` 时后端仍校验 URL 合法性，`urlEditable=true` 时允许完整端点
 4. **认证差异**在 3 种头间切换（Bearer / x-api-key / api-key），本方案 §5.2 已覆盖（`AuthHeader` 可配）
+
+---
+
+## Agent Memory V2
+
+
+Memory V2 把聊天窗口、长期事实、插件执行结果和 Agent 人格统一为一个可审计、
+可灰度的记忆服务。它不增加模型：形成仍复用现有文本 Provider，向量检索仍使用
+`bge-small-zh-v1.5 Q8_0 / 512d`。
+
+## 隔离规则
+
+| scope | 内容 | 可见范围 |
+|---|---|---|
+| `chat_area:<id>` | 工作窗口、摘要、事实、事件、群文化、插件输出/状态 | 当前群聊或私聊 |
+| `agent:global` | 管理员核心人格、已激活表达风格 | 所有聊天 |
+
+群聊、私聊严格使用 ChatArea UUID 隔离。即使 target ID 相同也不会共享记忆；
+不存在跨群用户档案。聊天内容和插件都不能修改核心人格。
+
+## 存储分工
+
+- Postgres 是事实来源：原子记忆、来源、版本、formation job、RAG outbox、人格和策略。
+- Redis 保存 TTL 工作窗口，丢失后可由 ChatRecord 重建。
+- RAG 只保存可重建索引。Memory namespace 使用 `chat_area:<uuid>`，全局人格使用
+  `agent:global`；旧索引继续留在 `default`。
+
+RAG 与 Provider 故障不会阻断聊天：召回在消费者 deadline 内降级，outbox 稍后重试。
+
+## 三类消费者
+
+- 主 Agent：当前 ChatArea 的工作记忆、事实、事件、有效插件状态，以及全局人格/style。
+- 相关性检测：当前话题、机器人称呼、互动习惯和用户已看到的近期插件输出。
+- 违禁检测：当前群上下文、群黑话和管理员确认的审核样例。记忆永远不能覆盖硬规则。
+
+所有记忆以只读证据注入；低置信或过期信息应以不确定措辞使用。
+
+## 管理控制台
+
+Web 侧栏的 **Agent Memory V2** 页面支持：
+
+- 查看/新增/禁用当前 ChatArea 的记忆及来源；
+- 按 PPID、execution ID 和 kind 筛选插件记忆；
+- 修改全局/ChatArea policy；
+- 管理核心人格和 learned-style 候选；
+- 按 PPID 设置单插件工作/长期策略覆盖，并查询 execution 审计链；
+- ChatArea 遗忘、namespace 重建、outbox 查看与手工重试；
+- 查看 V1 导入数量以及 formation/outbox 是否收敛。
+
+策略按“最严格者生效”合并：单次 `memory=none`、插件级 `none` 或 ChatArea
+`plugin_output=none` 任一个都会阻止写入；自动提取则要求 manifest、插件级覆盖和
+ChatArea policy 都允许 `extract`。
+
+旧 Memory 页面和 sync-rag API 在过渡期继续保留，但已进入 deprecated 阶段。
+
+## 灰度与回滚
+
+| 环境变量 | 默认 | 说明 |
+|---|---:|---|
+| `MEMORY_V2_ENABLED` | `true` | V2 总开关；false 回退 V1 |
+| `MEMORY_V2_SHADOW` | `false` | 非灰度聊天只观察并记录新旧召回差异，不注入模型 |
+| `MEMORY_V2_ALLOWLIST` | 空 | 逗号分隔的 ChatArea UUID allowlist |
+| `MEMORY_V2_PERCENT` | `100` | 按 ChatArea UUID 稳定哈希的放量比例 |
+| `MEMORY_V1_WRITE_ENABLED` | `true` | false 停止旧 Compact/SkillMemory 自动写入 |
+
+推荐顺序：shadow → allowlist → 小比例 → 全量 → 停 V1 写入。旧表至少只读保留
+一个版本且不少于 30 天；回滚只切开关，不删除 V2 表或 namespace。
+
+## 数据安全
+
+OTP、密码、Token、Cookie、验证码、支付信息、精确位置等强制拒绝。图片、文件、
+合并转发只存安全摘要，不保存 base64、临时 URL、本地路径或完整节点原文。
 
 ---
 
@@ -7523,6 +7612,82 @@ Dispatch(raw, event):
 3. 用 `hago init` 创建你自己的插件（见 [官方插件仓库](repo.md)）
 4. 逐步替换 `on_message` 里的分支，改为 `jn.command.register` 多级命令
 5. 需要慢操作（HTTP/T2I/LLM）时改用 `xxx_async` + `on_xxx_response` 回调，避免阻塞事件循环
+
+---
+
+## 插件记忆
+
+
+插件成功发送的结果可以进入实际目标 ChatArea 的工作记忆，让 Agent 知道“机器人
+刚通过插件做了什么”。默认不会自动成为长期事实。
+
+## Manifest
+
+```yaml
+permissions:
+  - onebot11
+  - memory
+memory:
+  output: working       # working | none
+  long_term: explicit   # explicit | extract
+```
+
+- `working`：成功发送的输出进入目标 ChatArea 工作窗口。
+- `none`：输出完全不进入记忆。
+- `explicit`：只有 `jn.memory.remember` 可提交长期候选。
+- `extract`：Memory Service 可从非敏感输出提取候选，仍需验证和去重。
+
+未声明时默认 `working + explicit`，旧插件保持兼容。
+
+管理员还可以在 Memory V2 控制台按 PPID 设置插件级覆盖。覆盖和 ChatArea policy
+只能进一步收紧 manifest：任一层为 `none` 都不记录输出，自动长期提取必须各层
+都为 `extract`。插件显式调用 `remember` 仍会经过 ChatArea 启用状态、敏感检查、
+scope、TTL 和幂等校验。
+
+## 单次发送覆盖
+
+```lua
+jn.onebot11.send_group_msg(group_id, "一次性结果", {
+  reply_to = message_id,
+  memory = "none",
+})
+```
+
+原数字形式的 `reply_to` 仍有效。命令 handler 也可以返回结构化回复：
+
+```lua
+return true, {
+  message = "本次临时验证码是……",
+  memory = "none",
+}
+```
+
+## 显式长期候选
+
+```lua
+local ok, err = jn.memory.remember({
+  kind = "state", -- fact | episode | state
+  content = "本轮海龟汤正在进行中",
+  dedupe_key = "turtle-soup:current",
+  ttl_seconds = 7200,
+  subject_user_id = event.user_id,
+  importance = 0.5,
+})
+```
+
+候选只能写当前 execution 所属 ChatArea，不能写其他聊天或 `agent:global`。
+`state` 必须有 TTL（最长 180 天）；`fact` 必须提供稳定 dedupe key；单条默认最多
+500 字。Memory 只是对话摘要，不能替代插件自己的业务数据库。
+
+## 执行与异步语义
+
+用户命令即使被插件 `Consumed`，触发消息仍会和发送成功的插件结果组成一轮工作
+记忆。异步回调在启动 goroutine 前快照事件与 execution ID；同一执行的多条输出
+共用 execution，跨目标发送只写实际目标 ChatArea。cron/webhook 没有触发用户，
+因此不会生成用户偏好。
+
+敏感数据不受 manifest 或单次覆盖影响：OTP、密码、Token、Cookie、验证码、支付
+信息和精确位置一律拒绝；图片、文件和合并转发只保存安全摘要。
 
 ---
 
