@@ -74,6 +74,20 @@ Agent 全局人格分为 `core`、`learned_style` 和 `autobiographical`。自�
 
 RAG 与 Provider 故障不会阻断聊天：召回在消费者 deadline 内降级，outbox 稍后重试。
 
+## 自动压缩与手动触发
+
+启用 V2 的 ChatArea 使用 formation 队列生成工作摘要和有来源的记忆条目。默认累计 20 条尚未处理、允许提取的消息后可以立即运行。低于阈值时，任务默认等待约 120 秒。管理员运行 `/system memory compact` 可将当前会话的待处理任务提前。命令返回的是排队结果，后台 worker 负责调用模型和持久化。
+
+一次压缩只标记已读取的工作窗口快照。模型运行期间新追加的消息留给后续任务，工作窗口按配置的容量和 TTL 保留。V1 的自动压缩设置只对尚未启用 V2 的 ChatArea 生效。
+
+### 从反馈学习应答方式
+
+私聊或群内 @ 卷娘时，用户可以说「以后简短一点」「下次排查先给最可能的原因」或「刚才用例子讲得清楚，以后也这样」。Compact 用同一次形成调用提取应答策略，当前支持回复详略、组织方式、澄清和例子偏好。一次性要求、单纯夸赞和旁听消息不会生成策略。
+
+每条 `response_strategy` 绑定当前 ChatArea、发出反馈的成员和相应的 ChatRecord。系统按固定槽位保存标准化的应答方式。同一成员在同一会话给出新值时，旧策略保留为被替换的版本。相同反馈可增加来源和强化记忆，撤销最后一条证据后该策略离开召回。默认沿用短层衰减策略。
+
+主 Agent 在识别当前用户后可取得这些策略，包括与本次问题没有字面重合的表达偏好。它按本轮要求和场景判断是否采用。相关性检测和违禁检测使用各自的记忆白名单。Web 的 Memory V2 页面可以筛选、固定或禁用应答策略，用户通过新的反馈修正具体方式。
+
 ## 三类消费者
 
 - 主 Agent：当前 ChatArea 与当前成员的工作记忆、画像、关系、事实、事件、有效插件状态，以及全局人格/style/自传背景。
@@ -110,7 +124,7 @@ ChatArea policy 都允许 `extract`。
 | `MEMORY_V2_SHADOW` | `false` | 非灰度聊天只观察并记录新旧召回差异，不注入模型 |
 | `MEMORY_V2_ALLOWLIST` | 空 | 逗号分隔的 ChatArea UUID allowlist |
 | `MEMORY_V2_PERCENT` | `100` | 按 ChatArea UUID 稳定哈希的放量比例 |
-| `MEMORY_V1_WRITE_ENABLED` | `true` | false 停止旧 Compact/SkillMemory 自动写入 |
+| `MEMORY_V1_WRITE_ENABLED` | `true` | false 停止旧窗口写入及 V1 自动压缩。V2 会话使用 formation 队列 |
 
 推荐顺序：shadow → allowlist → 小比例 → 全量 → 停 V1 写入。旧表至少只读保留
 一个版本且不少于 30 天；回滚只切开关，不删除 V2 表或 namespace。
